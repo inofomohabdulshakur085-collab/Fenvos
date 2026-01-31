@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>NextGen Satellite Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #0a0a0a;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+        #controls {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            padding: 10px;
+            width: 260px;
+            background: rgba(0,0,0,0.55);
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            color: white;
+            z-index: 9999;
+        }
+        #sat-list {
+            max-height: 300px;
+            overflow-y: auto;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.05);
+            padding: 5px;
+        }
+        #sat-list div {
+            padding: 6px;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        #sat-list div:hover {
+            background: rgba(255,255,255,0.15);
+        }
+        canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+<canvas id="gfx"></canvas>
+
+<div id="controls">
+    <h3>Satellite Dashboard</h3>
+    <p id="status">Loading…</p>
+    <div id="sat-list"></div>
+</div>
+
+<!-- ============================
+     JS: GZIP Decompression Helper
+     ============================ -->
+<script>
+window.fetchAndDecompress = async function(url) {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+
+    // If browser supports fast native decompression:
+    if (typeof DecompressionStream === "function") {
+        const ds = new DecompressionStream("gzip");
+        const stream = resp.body.pipeThrough(ds);
+        const reader = stream.getReader();
+        const decoder = new TextDecoder();
+        let text = "";
+
+        while (true) {
+            const {value, done} = await reader.read();
+            if (done) break;
+            text += decoder.decode(value, {stream: true});
+        }
+        text += decoder.decode();
+        return text;
+    }
+
+    // Fallback: fetch plain JSON version
+    const fallback = url.replace(/\.gz$/, "");
+    const r2 = await fetch(fallback);
+    if (r2.ok) return await r2.text();
+
+    throw new Error("Browser cannot decompress gzip and fallback failed.");
+};
+</script>
+
+<!-- ============================
+     WASM Loader & Sat List Hook
+     ============================ -->
+<script type="module">
+import init, {
+    start_app,
+    wasm_center_camera
+} from "./pkg/sat_dashboard_wasm.js";
+
+async function main() {
+    await init();
+    if (start_app) start_app();
+    // Expose function so sat-list can call it
+    window.wasmCenterCamera = wasm_center_camera;
+}
+
+document.addEventListener("DOMContentLoaded", main);
+</script>
+
+<!-- ============================
+     Sat List UI Builder
+     ============================ -->
+<script>
+window.buildSatList = function(catalog) {
+    const list = document.getElementById("sat-list");
+    list.innerHTML = "";
+
+    catalog.forEach(entry => {
+        const name = entry[0];
+        const samples = entry[1];
+        const last = samples[samples.length - 1];
+
+        const item = document.createElement("div");
+        item.textContent = name;
+        item.onclick = () => {
+            if (window.wasmCenterCamera) {
+                window.wasmCenterCamera(last.lat, last.lon, last.alt_km);
+            }
+        };
+        list.appendChild(item);
+    });
+};
+</script>
+
+</body>
+</html>
